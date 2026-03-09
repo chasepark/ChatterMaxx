@@ -1,6 +1,5 @@
 import "package:flutter/material.dart";
 
-import "core/adapters/codex_cli_adapter.dart";
 import "core/adapters/process_runner.dart";
 import "features/workbench/browser/workbench_webview_bridge.dart";
 import "features/workbench/workbench_controller.dart";
@@ -8,8 +7,9 @@ import "features/workbench/workbench_screen.dart";
 
 void main() {
   final browserBridge = WorkbenchWebViewBridge();
+  final processRunner = SystemProcessRunner();
   final controller = WorkbenchController(
-    brainAdapter: CodexCliAdapter(SystemProcessRunner()),
+    processRunner: processRunner,
     browserProxy: WorkbenchBrowserProxy(browserBridge),
     axTreeExtractor: WorkbenchAXTreeExtractor(browserBridge),
   );

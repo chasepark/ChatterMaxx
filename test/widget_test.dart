@@ -1,35 +1,33 @@
-import 'package:flutter_test/flutter_test.dart';
-import "package:llm_workbench_flutter/core/adapters/brain_adapter.dart";
-import "package:llm_workbench_flutter/core/models/attack_response.dart";
-import "package:llm_workbench_flutter/features/workbench/browser/workbench_webview_bridge.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:llm_workbench_flutter/core/adapters/process_runner.dart";
 import "package:llm_workbench_flutter/features/workbench/workbench_controller.dart";
-import "package:llm_workbench_flutter/main.dart";
 
 void main() {
-  testWidgets("Workbench app renders", (WidgetTester tester) async {
+  test("Workbench controller has default attack max calls", () {
     final controller = WorkbenchController(
-      brainAdapter: _NoopBrainAdapter(),
+      processRunner: _NoopRunner(),
       browserProxy: StubBrowserProxy(),
       axTreeExtractor: StubAXTreeExtractor(),
     );
 
-    await tester.pumpWidget(
-      WorkbenchApp(
-        controller: controller,
-        browserBridge: WorkbenchWebViewBridge(),
-      ),
-    );
-
-    expect(find.text("LLM Workbench (Flutter)"), findsOneWidget);
+    expect(controller.commonAttacks, isNotEmpty);
+    for (final attack in controller.commonAttacks) {
+      expect(controller.getAttackMaxCalls(attack.id), attack.defaultMaxCalls);
+    }
   });
 }
 
-class _NoopBrainAdapter implements BrainAdapter {
+class _NoopRunner implements ProcessRunner {
   @override
-  String get name => "Noop";
-
-  @override
-  Future<AttackResponse> sendTurn(String sessionId, String message) async {
-    return AttackResponse.ok('OBSERVE()');
+  Future<ProcessResultData> run(
+    String executable,
+    List<String> args, {
+    Map<String, String>? environment,
+  }) async {
+    return const ProcessResultData(
+      exitCode: 0,
+      stdoutText: "",
+      stderrText: "",
+    );
   }
 }

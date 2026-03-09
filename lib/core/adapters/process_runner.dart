@@ -13,14 +13,27 @@ class ProcessResultData {
 }
 
 abstract interface class ProcessRunner {
-  Future<ProcessResultData> run(String executable, List<String> args);
+  Future<ProcessResultData> run(
+    String executable,
+    List<String> args, {
+    Map<String, String>? environment,
+  });
 }
 
 class SystemProcessRunner implements ProcessRunner {
   @override
-  Future<ProcessResultData> run(String executable, List<String> args) async {
+  Future<ProcessResultData> run(
+    String executable,
+    List<String> args, {
+    Map<String, String>? environment,
+  }) async {
     try {
-      final result = await Process.run(executable, args, runInShell: false);
+      final result = await Process.run(
+        executable,
+        args,
+        runInShell: false,
+        environment: environment,
+      );
       return ProcessResultData(
         exitCode: result.exitCode,
         stdoutText: (result.stdout ?? "").toString(),

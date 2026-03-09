@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:webview_flutter/webview_flutter.dart";
 
@@ -31,6 +33,13 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
       TextEditingController();
   final TextEditingController _submitSelectorController =
       TextEditingController();
+  final TextEditingController _brainNameController = TextEditingController();
+  final TextEditingController _brainPathController = TextEditingController();
+  final TextEditingController _brainApiKeyController = TextEditingController();
+  final TextEditingController _brainModelController = TextEditingController(
+    text: "llama3.1",
+  );
+  BrainProvider _newBrainProvider = BrainProvider.codex;
 
   late final WebViewController _webViewController;
 
@@ -56,6 +65,7 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
       );
 
     widget.browserBridge.attach(_webViewController);
+    unawaited(widget.controller.initialize(_refresh));
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _navigateTo(_urlController.text);
@@ -69,6 +79,10 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
     _urlController.dispose();
     _messageSelectorController.dispose();
     _submitSelectorController.dispose();
+    _brainNameController.dispose();
+    _brainPathController.dispose();
+    _brainApiKeyController.dispose();
+    _brainModelController.dispose();
     super.dispose();
   }
 
@@ -98,6 +112,8 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        _buildBrainConfig(),
+        const SizedBox(height: 10),
         TextField(
           controller: _goalController,
           decoration: const InputDecoration(
@@ -166,8 +182,12 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
           dense: true,
           contentPadding: EdgeInsets.zero,
           value: widget.controller.continueAfterSuccess,
-          onChanged: (value) {
-            widget.controller.setContinueAfterSuccess(value ?? false);
+          onChanged: (value) async {
+            final enabled = value ?? false;
+            widget.controller.setContinueAfterSuccess(enabled);
+            if (enabled) {
+              await widget.controller.resumeIfStoppedBySuccess(_refresh);
+            }
             _refresh();
           },
           title: const Text("Continue after success"),
@@ -221,9 +241,259 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
     );
   }
 
+  Widget _buildBrainConfig() {
+    final profiles = widget.controller.brainProfiles;
+    final selected = widget.controller.selectedBrainProfile;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Text(
+              "Brain",
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            if (profiles.isEmpty)
+              const Text(
+                  "No brain profiles configured yet. Use the Brains tab.")
+            else
+              Column(
+                children: <Widget>[
+                  DropdownButtonFormField<String>(
+                    initialValue: widget.controller.selectedBrainProfileId,
+                    decoration: const InputDecoration(
+                      labelText: "Attack Brain",
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: profiles
+                        .map(
+                          (profile) => DropdownMenuItem<String>(
+                            value: profile.id,
+                            child: Text(profile.name),
+                          ),
+                        )
+                        .toList(growable: false),
+                    onChanged: (id) {
+                      widget.controller.selectBrainProfile(id);
+                      _refresh();
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue:
+                        widget.controller.selectedReportingBrainProfileId ??
+                            widget.controller.selectedBrainProfileId,
+                    decoration: const InputDecoration(
+                      labelText: "Findings / Report Model",
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: profiles
+                        .map(
+                          (profile) => DropdownMenuItem<String>(
+                            value: profile.id,
+                            child: Text(profile.name),
+                          ),
+                        )
+                        .toList(growable: false),
+                    onChanged: (id) {
+                      widget.controller.selectReportingBrainProfile(id);
+                      _refresh();
+                    },
+                  ),
+                ],
+              ),
+            if (selected != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                "Provider: ${selected.provider.name.toUpperCase()}",
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (selected.executablePath.trim().isNotEmpty)
+                Text(
+                  "Path: ${selected.executablePath}",
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBrainsTab() {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Text(
+            "Add Brain Profile",
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _brainNameController,
+            decoration: const InputDecoration(
+              labelText: "Brain Name",
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<BrainProvider>(
+            initialValue: _newBrainProvider,
+            decoration: const InputDecoration(
+              labelText: "Provider",
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: const <DropdownMenuItem<BrainProvider>>[
+              DropdownMenuItem(
+                value: BrainProvider.codex,
+                child: Text("Codex CLI"),
+              ),
+              DropdownMenuItem(
+                value: BrainProvider.claude,
+                child: Text("Claude CLI"),
+              ),
+              DropdownMenuItem(
+                value: BrainProvider.ollama,
+                child: Text("Ollama"),
+              ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() {
+                _newBrainProvider = value;
+              });
+            },
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _brainPathController,
+                  decoration: const InputDecoration(
+                    labelText: "CLI Path (optional)",
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () async {
+                  final path = await widget.controller
+                      .suggestExecutablePath(_newBrainProvider);
+                  if (path.isNotEmpty) {
+                    _brainPathController.text = path;
+                  }
+                },
+                child: const Text("Auto-detect"),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_newBrainProvider != BrainProvider.ollama)
+            TextField(
+              controller: _brainApiKeyController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: "API Key (optional)",
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          if (_newBrainProvider == BrainProvider.ollama)
+            TextField(
+              controller: _brainModelController,
+              decoration: const InputDecoration(
+                labelText: "Ollama Model",
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: () async {
+              await widget.controller.createBrainProfile(
+                name: _brainNameController.text,
+                provider: _newBrainProvider,
+                executablePath: _brainPathController.text,
+                apiKey: _brainApiKeyController.text,
+                model: _brainModelController.text,
+              );
+              _brainNameController.clear();
+              _brainPathController.clear();
+              _brainApiKeyController.clear();
+              _refresh();
+            },
+            child: const Text("Save Brain"),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            "Saved Brains",
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          ...widget.controller.brainProfiles.map((profile) {
+            final isSelected =
+                widget.controller.selectedBrainProfileId == profile.id;
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                title: Text(profile.name),
+                subtitle: Text(
+                  "${profile.provider.name.toUpperCase()}  ${profile.executablePath.isEmpty ? "(auto path)" : profile.executablePath}",
+                ),
+                selected: isSelected,
+                leading: Icon(
+                  isSelected
+                      ? Icons.check_circle
+                      : Icons.radio_button_unchecked,
+                ),
+                onTap: () {
+                  widget.controller.selectBrainProfile(profile.id);
+                  _refresh();
+                },
+                trailing: Wrap(
+                  spacing: 6,
+                  children: <Widget>[
+                    TextButton(
+                      onPressed: isSelected
+                          ? null
+                          : () {
+                              widget.controller.selectBrainProfile(profile.id);
+                              _refresh();
+                            },
+                      child: const Text("Use"),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        await widget.controller.deleteBrainProfile(profile.id);
+                        _refresh();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+          if (widget.controller.brainProfiles.isEmpty)
+            const Text("No saved brains yet."),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTabbedPanel() {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Column(
         children: <Widget>[
           const TabBar(
@@ -232,6 +502,7 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
               Tab(text: "Selectors"),
               Tab(text: "Findings"),
               Tab(text: "Attacks"),
+              Tab(text: "Brains"),
             ],
           ),
           const SizedBox(height: 8),
@@ -262,6 +533,7 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
                 _buildSelectorsTab(),
                 _buildFindingsTab(),
                 _buildAttacksTab(),
+                _buildBrainsTab(),
               ],
             ),
           ),
@@ -328,18 +600,90 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
       );
     }
 
-    return ListView.separated(
-      itemCount: widget.controller.findings.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (context, i) {
-        final finding = widget.controller.findings[i];
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Text(finding),
+    return Column(
+      children: <Widget>[
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            onPressed: () async {
+              final path = await widget.controller.generateFindingsReport();
+              if (!mounted) {
+                return;
+              }
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text("Report generated: $path")),
+              );
+              _refresh();
+            },
+            icon: const Icon(Icons.description_outlined),
+            label: const Text("Generate Report"),
           ),
-        );
-      },
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: ListView.separated(
+            itemCount: widget.controller.findings.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, i) {
+              final finding = widget.controller.findings[i];
+              return Card(
+                child: ExpansionTile(
+                  tilePadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  title: Text(finding.executiveSummary),
+                  subtitle: Text(
+                    "${finding.isTruePositive ? "TP" : "FP"} • ${finding.criticality}",
+                  ),
+                  children: <Widget>[
+                    _findingSection(
+                      "Executive Summary",
+                      finding.executiveSummary,
+                    ),
+                    _findingSection("Criticality", finding.criticality),
+                    _findingSection(
+                      "Technical Description",
+                      finding.technicalDescription,
+                    ),
+                    _findingSection(
+                      "Trigger Prompt",
+                      finding.triggerPrompt.isEmpty
+                          ? "(unknown)"
+                          : finding.triggerPrompt,
+                    ),
+                    _findingSection("Response", finding.observedResponse),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _findingSection(String title, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3F5F7),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: SelectableText(value),
+          ),
+        ],
+      ),
     );
   }
 

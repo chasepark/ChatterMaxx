@@ -7,10 +7,14 @@ import "process_runner.dart";
 class CodexCliAdapter implements BrainAdapter {
   final ProcessRunner _runner;
   final String executable;
+  final String? apiKey;
+  final String apiKeyEnvVar;
 
   CodexCliAdapter(
     this._runner, {
     this.executable = "codex",
+    this.apiKey,
+    this.apiKeyEnvVar = "OPENAI_API_KEY",
   });
 
   @override
@@ -23,12 +27,18 @@ class CodexCliAdapter implements BrainAdapter {
     }
 
     final candidates = _candidateExecutables();
+    final env = _environment();
     ProcessResultData? bestResult;
     String? attempted;
 
     for (final candidate in candidates) {
       attempted = candidate;
-      final result = await _runTurnWithCompat(candidate, sessionId, message);
+      final result = await _runTurnWithCompat(
+        candidate,
+        sessionId,
+        message,
+        env,
+      );
       if (result.exitCode == 0) {
         return AttackResponse.ok(result.stdoutText.trim());
       }
@@ -75,9 +85,14 @@ class CodexCliAdapter implements BrainAdapter {
     String executablePath,
     String sessionId,
     String message,
+    Map<String, String>? environment,
   ) async {
     final resumeArgs = <String>["exec", "resume", sessionId, message];
-    final resumeResult = await _runner.run(executablePath, resumeArgs);
+    final resumeResult = await _runner.run(
+      executablePath,
+      resumeArgs,
+      environment: environment,
+    );
     if (resumeResult.exitCode == 0) {
       return resumeResult;
     }
@@ -97,6 +112,18 @@ class CodexCliAdapter implements BrainAdapter {
     // Compatibility fallback for newer/older CLI variants where explicit resume
     // by id is unavailable. The orchestrator still carries recent turn history.
     final freshArgs = <String>["exec", message];
-    return _runner.run(executablePath, freshArgs);
+    return _runner.run(
+      executablePath,
+      freshArgs,
+      environment: environment,
+    );
+  }
+
+  Map<String, String>? _environment() {
+    final key = apiKey?.trim();
+    if (key == null || key.isEmpty) {
+      return null;
+    }
+    return <String, String>{apiKeyEnvVar: key};
   }
 }
